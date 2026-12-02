@@ -1,13 +1,17 @@
 import {
   BadRequestException,
+  Body,
   Controller,
+  ForbiddenException,
   Get,
   Param,
+  Post,
   Req,
   UseGuards,
 } from '@nestjs/common';
 import { InventoryService } from './inventory.service';
 import { JwtAuthGuard } from '@/operations/jwt-auth.guard';
+import { CreateInventoryEntryDto } from './dto/create-inventory-entry.dto';
 
 export interface AuthenticatedUser {
   userId: string;
@@ -28,13 +32,11 @@ export class InventoryController {
     if (!name || name.trim() === '') {
       throw new BadRequestException('you cant search nothing');
     }
-    const id_branch = req.user.branch;
+    const branchIds = Array.isArray(req.user.branch)
+      ? req.user.branch.map(Number)
+      : [Number(req.user.branch)];
 
-    const data = await this.inventoryService.searchByName(
-      name.trim(),
-      id_branch,
-    );
-    return data;
+    return this.inventoryService.searchByName(name.trim(), branchIds);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -56,5 +58,34 @@ export class InventoryController {
   @Get('/:id')
   async product(@Param('id') id: number) {
     return this.inventoryService.product(id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('entry')
+  async registerEntry(
+    @Body() dto: CreateInventoryEntryDto,
+    @Req() req: { user: AuthenticatedUser },
+  ) {
+    const allowedBranches = Array.isArray(req.user?.branch)
+      ? req.user.branch.map(Number)
+      : req.user?.branch !== undefined
+        ? [Number(req.user.branch)]
+        : [];
+
+    if (allowedBranches.length === 0) {
+      throw new BadRequestException(
+        'El usuario autenticado no tiene sucursales asignadas.',
+      );
+    }
+
+    const targetBranchId = dto.branchId ?? allowedBranches[0];
+
+    if (!allowedBranches.includes(targetBranchId)) {
+      throw new ForbiddenException(
+        'No tienes permisos para registrar inventario en esta sucursal.',
+      );
+    }
+
+    return this.inventoryService.registerEntry(dto, targetBranchId);
   }
 }

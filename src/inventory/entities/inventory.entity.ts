@@ -1,17 +1,18 @@
 import { Branch } from '@/branches/entities/branch.entity';
+import { InventoryBatch } from '@/inventory-batch/entities/inventory-batch.entity';
 import { Product } from '@/products/entities/product.entity';
 import {
   Entity,
   PrimaryGeneratedColumn,
   Column,
   ManyToOne,
+  OneToMany,
   JoinColumn,
   Index,
   UpdateDateColumn,
 } from 'typeorm';
 
 @Entity('inventory')
-@Index(['id_branch', 'id_product'], { unique: true })
 export class Inventory {
   @PrimaryGeneratedColumn({ name: 'id_inventory' })
   id_inventory: number;
@@ -22,26 +23,20 @@ export class Inventory {
   @Column({ type: 'int' })
   id_product: number;
 
-  @Column({
-    type: 'int',
-    default: 0,
-  })
-  quantity: number;
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  sku: string | null;
 
-  @Column({
-    type: 'int',
-    default: 0,
-  })
+  @Column({ type: 'int', default: 0 })
   minimum_stock: number;
 
-  @Column({
-    type: 'int',
-    default: 0,
-  })
-  price: number;
+  @Column({ name: 'sale_price', type: 'int', default: 0 })
+  sale_price: number;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
-  ubication: string;
+  ubication: string | null;
+
+  @Column({ type: 'boolean', default: true })
+  active: boolean;
 
   @UpdateDateColumn({ name: 'updated_at', type: 'datetime' })
   updated_at: Date;
@@ -59,4 +54,7 @@ export class Inventory {
     foreignKeyConstraintName: 'fk_inventory_product',
   })
   product: Product;
+
+  @OneToMany(() => InventoryBatch, (batch) => batch.inventory)
+  batches: InventoryBatch[];
 }
