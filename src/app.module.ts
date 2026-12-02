@@ -10,8 +10,10 @@ import { UnitsModule } from './units/units.module';
 import { OperationsModule } from './operations/operations.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { BranchesModule } from './branches/branches.module';
-import { join } from 'path';
+import { join, resolve } from 'path';
 import { ServeStaticModule } from '@nestjs/serve-static';
+import { InventoryBatchModule } from './inventory-batch/inventory-batch.module';
+import { SuppliersModule } from './suppliers/suppliers.module';
 
 @Module({
   imports: [
@@ -19,13 +21,27 @@ import { ServeStaticModule } from '@nestjs/serve-static';
       isGlobal: true,
       envFilePath: '.env',
     }),
-    ServeStaticModule.forRoot({
-      rootPath: join(__dirname, '..', 'imageProducts'),
-      serveRoot: '/imageProducts',
+    ServeStaticModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => {
+        const customPath = configService.get<string>('IMAGES_STORAGE_PATH');
+        const rootPath = customPath
+          ? resolve(customPath)
+          : join(process.cwd(), 'imageProducts');
+
+        return [
+          {
+            rootPath,
+            serveRoot: '/imageProducts',
+          },
+        ];
+      },
     }),
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: async (configService: ConfigService): Promise<TypeOrmModuleOptions> => {
+      useFactory: async (
+        configService: ConfigService,
+      ): Promise<TypeOrmModuleOptions> => {
         console.log('[AppModule] Configurando conexión a base de datos');
         console.log(
           `[AppModule] Timezone: ${configService.get('DB_TIMEZONE') || '+00:00'}`,
@@ -54,7 +70,9 @@ import { ServeStaticModule } from '@nestjs/serve-static';
     UnitsModule,
     OperationsModule,
     InventoryModule,
-    BranchesModule
+    BranchesModule,
+    InventoryBatchModule,
+    SuppliersModule,
   ],
   controllers: [AppController],
   providers: [AppService],

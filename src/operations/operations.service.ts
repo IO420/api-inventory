@@ -1,11 +1,19 @@
 import { Product } from '@/products/entities/product.entity';
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, IsNull, Repository } from 'typeorm';
+import { DataSource, IsNull, MoreThan, Repository } from 'typeorm';
 import { MeiliSearch } from 'meilisearch';
 import * as XLSX from 'xlsx';
 import { Inventory } from '@/inventory/entities/inventory.entity';
 import { ConfigService } from '@nestjs/config';
+import { InventoryBatch } from '@/inventory-batch/entities/inventory-batch.entity';
+
+interface MeiliProductDocument {
+  id: number;
+  name: string;
+  brand: string;
+  branches_with_stock: number[];
+}
 
 @Injectable()
 export class OperationsService {
@@ -42,7 +50,7 @@ export class OperationsService {
 
     const meiliUpdatesMap = new Map<
       number,
-      { id: number; name: string; brand: string; quantity: number }
+      { id: number; name: string; brand: string; hasStock: boolean }
     >();
     let processedCount = 0;
 
@@ -61,6 +69,7 @@ export class OperationsService {
 
         const quantity = hasStockRaw === 'SI' ? 10 : 0;
 
+        // 1. Buscar o crear producto en catálogo global
         let product = await queryRunner.manager.findOne(Product, {
           where: {
             name: productName,
@@ -79,6 +88,7 @@ export class OperationsService {
           product = await queryRunner.manager.save(product);
         }
 
+        // 2. Buscar o crear el registro contenedor en Inventory (sin quantity)
         let invItem = await queryRunner.manager.findOne(Inventory, {
           where: {
             id_branch: branchId,
@@ -87,33 +97,54 @@ export class OperationsService {
         });
 
         if (invItem) {
-          invItem.quantity = quantity;
-          invItem.ubication = location;
-          invItem.updated_at = new Date();
+          invItem.ubication = location || invItem.ubication;
+          invItem.active = true;
         } else {
           invItem = queryRunner.manager.create(Inventory, {
             id_branch: branchId,
             id_product: product.id_product,
-            quantity: quantity,
-            ubication: location,
+            ubication: location || null,
+            sale_price: 0,
             minimum_stock: 0,
-            updated_at: new Date(),
+            active: true,
           });
         }
-        await queryRunner.manager.save(invItem);
+        invItem = await queryRunner.manager.save(invItem);
+
+        // 3. Si el Excel indica que hay stock, crear el lote inicial en InventoryBatch
+        if (quantity > 0) {
+          const newBatch = queryRunner.manager.create(InventoryBatch, {
+            id_inventory: invItem.id_inventory,
+            id_supplier: null,
+            ubication: location || null,
+            initial_quantity: quantity,
+            remaining_quantity: quantity,
+            unit_cost: 0,
+          });
+          await queryRunner.manager.save(newBatch);
+        }
+
+        // Verificar si el producto tiene al menos 1 pieza viva en esa sucursal
+        const activeBatchesCount = await queryRunner.manager.countBy(
+          InventoryBatch,
+          {
+            id_inventory: invItem.id_inventory,
+            remaining_quantity: MoreThan(0),
+          },
+        );
 
         meiliUpdatesMap.set(product.id_product, {
           id: product.id_product,
           name: product.name,
           brand: product.brand || '',
-          quantity,
+          hasStock: activeBatchesCount > 0,
         });
 
         processedCount++;
       }
 
       await queryRunner.commitTransaction();
-    } catch (error:any) {
+    } catch (error: any) {
       await queryRunner.rollbackTransaction();
       throw new InternalServerErrorException(
         `Error to process excel: ${error.message}`,
@@ -122,17 +153,10 @@ export class OperationsService {
       await queryRunner.release();
     }
 
-    interface MeiliProductDocument {
-      id: number;
-      name: string;
-      brand: string;
-      branches_with_stock: number[];
-    }
-
+    // 4. Sincronizar Meilisearch (solo id, name, brand y branches_with_stock)
     if (meiliUpdatesMap.size > 0) {
       try {
         const index = this.meiliClient.index('products');
-
         const meiliDocumentsToPush: MeiliProductDocument[] = [];
 
         for (const [productId, item] of meiliUpdatesMap.entries()) {
@@ -142,11 +166,11 @@ export class OperationsService {
             const existingDoc =
               await index.getDocument<MeiliProductDocument>(productId);
             currentBranches = existingDoc.branches_with_stock || [];
-          } catch (e) {
+          } catch {
             currentBranches = [];
           }
 
-          if (item.quantity > 0) {
+          if (item.hasStock) {
             if (!currentBranches.includes(branchId)) {
               currentBranches.push(branchId);
             }
@@ -163,11 +187,8 @@ export class OperationsService {
         }
 
         await index.updateDocuments(meiliDocumentsToPush, { primaryKey: 'id' });
-      } catch (meiliError:any) {
-        console.error(
-          'Error whit Meilisearch:',
-          meiliError.message,
-        );
+      } catch (meiliError: any) {
+        console.error('Error with Meilisearch:', meiliError.message);
       }
     }
 

@@ -4,9 +4,13 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
+  Index,
+  // ManyToOne,
+  // JoinColumn,
 } from 'typeorm';
 
 @Entity('branches')
+@Index(['id_organization'])
 export class Branch {
   @PrimaryGeneratedColumn()
   id_branch: number;
@@ -15,7 +19,7 @@ export class Branch {
   branchName: string;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
-  address: string;
+  address: string | null;
 
   @Column({ type: 'boolean', default: true })
   active: boolean;
