@@ -42,7 +42,7 @@ export class CreateProductDto {
   @IsString()
   @IsOptional()
   @MaxLength(100)
-  sku: string;
+  barcode: string;
 
   @IsOptional()
   @IsString()

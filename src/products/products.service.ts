@@ -1,15 +1,31 @@
-import { ConflictException, Injectable, OnModuleInit } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  OnModuleInit,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import MeiliSearch from 'meilisearch';
+
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
-import { Repository } from 'typeorm';
 import { Product } from './entities/product.entity';
-import { InjectRepository } from '@nestjs/typeorm';
-import MeiliSearch from 'meilisearch';
-import { ConfigService } from '@nestjs/config';
+import * as fs from 'fs/promises';
+import { join, resolve } from 'path';
+import sharp from 'sharp';
 
 @Injectable()
 export class ProductsService implements OnModuleInit {
   private meiliClient: MeiliSearch;
+
+  private getImagesDir(): string {
+    const customPath = this.configService.get<string>('IMAGES_STORAGE_PATH');
+    return customPath
+      ? resolve(customPath)
+      : join(process.cwd(), 'imageProducts');
+  }
 
   constructor(
     @InjectRepository(Product)
@@ -28,19 +44,12 @@ export class ProductsService implements OnModuleInit {
   async onModuleInit() {
     try {
       const index = this.meiliClient.index('products');
-      await index.updateSearchableAttributes([
-        'name',
-        'brand',
-        'description',
-        'sku',
-      ]);
+      await index.updateSearchableAttributes(['name', 'brand']);
       await index.updateFilterableAttributes(['branches_with_stock']);
 
       console.log('[ProductsService] Successful connection with Meilisearch');
     } catch (error) {
-      console.warn(
-        '[ProductsService] warning: cant connect whit meiliSearch.',
-      );
+      console.warn('[ProductsService] warning: cant connect with meiliSearch.');
     }
   }
 
@@ -48,8 +57,8 @@ export class ProductsService implements OnModuleInit {
     return this.productRepository.find();
   }
 
-  findOneBySku(sku: string): Promise<Product | null> {
-    return this.productRepository.findOne({ where: { sku } });
+  findOneByBarcode(barcode: string): Promise<Product | null> {
+    return this.productRepository.findOne({ where: { barcode } });
   }
 
   findOneById(id_product: number): Promise<Product | null> {
@@ -61,28 +70,36 @@ export class ProductsService implements OnModuleInit {
   }
 
   async create(createProductDto: CreateProductDto) {
-    if (createProductDto?.sku) {
-      const found = await this.findOneBySku(createProductDto.sku);
+    const normalizedBarcode = createProductDto.barcode?.trim() || null;
 
-      if (found) {
+    if (normalizedBarcode) {
+      const existingByBarcode = await this.findOneByBarcode(normalizedBarcode);
+
+      if (existingByBarcode) {
         throw new ConflictException(
-          `The product sku "${createProductDto.sku}" already exist.`,
+          `The product barcode "${normalizedBarcode}" already exists.`,
         );
       }
     }
 
-    const found2 = await this.findOneByNameAndBrand(
-      createProductDto.name,
-      createProductDto.brand,
+    const existingByNameAndBrand = await this.findOneByNameAndBrand(
+      createProductDto.name.trim(),
+      createProductDto.brand.trim(),
     );
 
-    if (found2) {
+    if (existingByNameAndBrand) {
       throw new ConflictException(
         `The product with name "${createProductDto.name}" and brand "${createProductDto.brand}" already exists.`,
       );
     }
 
-    const created = this.productRepository.create(createProductDto);
+    const created = this.productRepository.create({
+      ...createProductDto,
+      name: createProductDto.name.trim(),
+      brand: createProductDto.brand.trim(),
+      barcode: normalizedBarcode,
+    });
+
     const savedProduct = await this.productRepository.save(created);
 
     try {
@@ -91,8 +108,6 @@ export class ProductsService implements OnModuleInit {
           id: savedProduct.id_product,
           name: savedProduct.name,
           brand: savedProduct.brand,
-          sku: savedProduct.sku,
-          description: savedProduct.description,
           branches_with_stock: [],
         },
       ]);
@@ -101,6 +116,41 @@ export class ProductsService implements OnModuleInit {
     }
 
     return savedProduct;
+  }
+
+  async uploadProductImage(id: number, file: Express.Multer.File) {
+    const product = await this.findOneById(id);
+
+    if (!product) {
+      throw new NotFoundException(`The product id: "${id}" doesnt exist.`);
+    }
+
+    const uploadDir = this.getImagesDir();
+    await fs.mkdir(uploadDir, { recursive: true });
+
+    const fileName = `prod-${id}-${Date.now()}.webp`;
+    const outputPath = join(uploadDir, fileName);
+
+    await sharp(file.buffer)
+      .rotate()
+      .resize(800, 800, {
+        fit: 'inside',
+        withoutEnlargement: true,
+      })
+      .webp({ quality: 80 })
+      .toFile(outputPath);
+
+    if (product.image) {
+      const oldPath = join(uploadDir, product.image);
+      await fs.unlink(oldPath).catch(() => null);
+    }
+
+    await this.productRepository.update(id, { image: fileName });
+
+    return {
+      id_product: id,
+      image: fileName,
+    };
   }
 
   async searchByName(name: string) {
@@ -112,9 +162,7 @@ export class ProductsService implements OnModuleInit {
         });
       return searchResult.hits;
     } catch (error) {
-      console.warn(
-        '[Meilisearch] Error in search.',
-      );
+      console.warn('[Meilisearch] Error in search.');
       return [];
     }
   }
@@ -123,7 +171,24 @@ export class ProductsService implements OnModuleInit {
     const found = await this.findOneById(id);
 
     if (!found) {
-      throw new ConflictException(`The product id: "${id}" doesnt exist.`);
+      throw new NotFoundException(`The product id: "${id}" doesnt exist.`);
+    }
+
+    if (updateProductDto.barcode !== undefined) {
+      const normalizedBarcode = updateProductDto.barcode?.trim() || null;
+
+      if (normalizedBarcode && normalizedBarcode !== found.barcode) {
+        const existingByBarcode =
+          await this.findOneByBarcode(normalizedBarcode);
+
+        if (existingByBarcode) {
+          throw new ConflictException(
+            `The product barcode "${normalizedBarcode}" already exists.`,
+          );
+        }
+      }
+
+      updateProductDto.barcode = normalizedBarcode as any;
     }
 
     await this.productRepository.update(id, updateProductDto);
@@ -136,8 +201,6 @@ export class ProductsService implements OnModuleInit {
             id: updatedProduct.id_product,
             name: updatedProduct.name,
             brand: updatedProduct.brand,
-            sku: updatedProduct.sku,
-            description: updatedProduct.description,
           },
         ]);
       } catch (error) {
@@ -152,8 +215,8 @@ export class ProductsService implements OnModuleInit {
     try {
       const index = this.meiliClient.index('products');
       await index.deleteAllDocuments();
-      console.log('[Meilisearch] cleand.');
-    } catch (error:any) {
+      console.log('[Meilisearch] cleaned.');
+    } catch (error: any) {
       console.error('[Meilisearch] Error to delete:', error.message);
     }
   }

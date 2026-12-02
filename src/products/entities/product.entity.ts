@@ -7,13 +7,11 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
-  Unique,
   ManyToOne,
   JoinColumn,
 } from 'typeorm';
 
 @Entity('products')
-@Unique(['sku'])
 export class Product {
   @PrimaryGeneratedColumn()
   id_product: number;
@@ -30,14 +28,14 @@ export class Product {
   @Column({ type: 'varchar', length: 600, nullable: false })
   name: string;
 
-  @Column({ type: 'varchar', length: 100, nullable: true })
-  sku: string;
+  @Column({ type: 'varchar', length: 100, unique: true, nullable: true })
+  barcode: string | null;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
-  image: string;
+  image: string | null;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
-  description: string;
+  description: string | null;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
   brand: string | null;
