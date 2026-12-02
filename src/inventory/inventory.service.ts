@@ -38,6 +38,7 @@ export class InventoryService {
         .index('products')
         .search(name, {
           filter: `branches_with_stock IN [${branchIds.join(', ')}]`,
+          limit: 100,
         });
 
       const hits = searchResult.hits;
