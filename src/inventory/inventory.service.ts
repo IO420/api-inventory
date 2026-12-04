@@ -66,13 +66,28 @@ export class InventoryService {
           const inv = inventoryMap.get(hit.id);
           if (!inv) return null;
 
-          const totalQuantity = (inv.batches ?? []).reduce(
-            (acc, batch) =>
-              batch.remaining_quantity > 0
-                ? acc + Number(batch.remaining_quantity)
-                : acc,
+          const activeBatches = (inv.batches ?? []).filter(
+            (batch) => Number(batch.remaining_quantity) > 0,
+          );
+
+          const totalQuantity = activeBatches.reduce(
+            (acc, batch) => acc + Number(batch.remaining_quantity),
             0,
           );
+
+          // Extraer ubicaciones únicas y no vacías de los lotes activos
+          const batchLocations = Array.from(
+            new Set(
+              activeBatches
+                .map((batch) => batch.ubication?.trim())
+                .filter((loc): loc is string => Boolean(loc)),
+            ),
+          );
+
+          const location =
+            batchLocations.length > 0
+              ? batchLocations.join(', ')
+              : (inv.ubication ?? '');
 
           return {
             id_inventory: inv.id_inventory,
@@ -80,7 +95,7 @@ export class InventoryService {
             sku: inv.sku ?? null,
             name: inv.product?.name,
             brand: inv.product?.brand,
-            location: inv.ubication ?? '',
+            location,
             quantity: totalQuantity,
             minimum_stock: Number(inv.minimum_stock),
             price: Number(inv.sale_price),
@@ -282,6 +297,50 @@ export class InventoryService {
         error.message,
       );
     }
+  }
+
+  async updateBatches(
+    batches: {
+      id_batch: number;
+      unit_cost?: number;
+      ubication?: string | null;
+    }[],
+    branchId: number,
+  ) {
+    if (!batches.length) return [];
+
+    return this.dataSource.transaction(async (manager) => {
+      const updatedBatches: InventoryBatch[] = [];
+
+      for (const item of batches) {
+        const batch = await manager.findOne(InventoryBatch, {
+          where: {
+            id_batch: item.id_batch,
+            inventory: { id_branch: branchId },
+          },
+          relations: { inventory: true },
+        });
+
+        if (!batch) {
+          throw new NotFoundException(
+            `El lote #${item.id_batch} no existe o no pertenece a tu sucursal.`,
+          );
+        }
+
+        if (item.unit_cost !== undefined) {
+          batch.unit_cost = Number(item.unit_cost);
+        }
+
+        if (item.ubication !== undefined) {
+          batch.ubication = item.ubication?.trim() || null;
+        }
+
+        const saved = await manager.save(InventoryBatch, batch);
+        updatedBatches.push(saved);
+      }
+
+      return updatedBatches;
+    });
   }
 }
 //IO

@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Get,
   Param,
+  Patch,
   Post,
   Req,
   UseGuards,
@@ -12,6 +13,7 @@ import {
 import { InventoryService } from './inventory.service';
 import { JwtAuthGuard } from '@/operations/jwt-auth.guard';
 import { CreateInventoryEntryDto } from './dto/create-inventory-entry.dto';
+import { UpdateInventoryBatchesDto } from './dto/update-inventory-batches.dto';
 
 export interface AuthenticatedUser {
   userId: string;
@@ -94,5 +96,18 @@ export class InventoryController {
     }
 
     return this.inventoryService.registerEntry(dto, targetBranchId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch('batches')
+  async updateBatches(
+    @Body() dto: UpdateInventoryBatchesDto,
+    @Req() req: { user: AuthenticatedUser },
+  ) {
+    const branchId = Array.isArray(req.user.branch)
+      ? Number(req.user.branch[0])
+      : Number(req.user.branch);
+
+    return this.inventoryService.updateBatches(dto.batches, branchId);
   }
 }
