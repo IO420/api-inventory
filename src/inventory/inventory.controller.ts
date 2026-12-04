@@ -56,8 +56,15 @@ export class InventoryController {
 
   @UseGuards(JwtAuthGuard)
   @Get('/:id')
-  async product(@Param('id') id: number) {
-    return this.inventoryService.product(id);
+  async product(
+    @Param('id') id: number,
+    @Req() req: { user: AuthenticatedUser },
+  ) {
+    const branchId = Array.isArray(req.user.branch)
+      ? Number(req.user.branch[0])
+      : Number(req.user.branch);
+
+    return this.inventoryService.product(id, branchId);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -66,7 +73,7 @@ export class InventoryController {
     @Body() dto: CreateInventoryEntryDto,
     @Req() req: { user: AuthenticatedUser },
   ) {
-    const allowedBranches = Array.isArray(req.user?.branch)
+    const allowedBranches = Array.isArray(req.user.branch)
       ? req.user.branch.map(Number)
       : req.user?.branch !== undefined
         ? [Number(req.user.branch)]

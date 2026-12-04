@@ -66,7 +66,6 @@ export class InventoryService {
           const inv = inventoryMap.get(hit.id);
           if (!inv) return null;
 
-          // Sumar únicamente las piezas vivas de los lotes
           const totalQuantity = (inv.batches ?? []).reduce(
             (acc, batch) =>
               batch.remaining_quantity > 0
@@ -100,7 +99,6 @@ export class InventoryService {
     }
   }
 
-  // Cuenta cuántos productos distintos tienen al menos 1 unidad disponible en lotes
   async inventory(id_branch: number): Promise<number> {
     const result = await this.inventoryRepository
       .createQueryBuilder('inventory')
@@ -113,7 +111,6 @@ export class InventoryService {
     return Number(result?.count ?? 0);
   }
 
-  // Cuenta productos cuya suma de lotes activos es menor a su minimum_stock
   async countLowStockProducts(id_branch: number): Promise<number> {
     const result = await this.inventoryRepository
       .createQueryBuilder('inventory')
@@ -129,12 +126,17 @@ export class InventoryService {
     return result.length;
   }
 
-  async product(id_product: number, id_branch?: number) {
+  async product(id_product: number, id_branch: number) {
     const inv = await this.inventoryRepository.findOne({
       where: id_branch ? { id_product, id_branch } : { id_product },
       relations: {
-        product: true,
-        batches: true,
+        product: {
+          productType: true,
+          unit: true,
+        },
+        batches: {
+          supplier: true,
+        },
       },
     });
 
@@ -148,9 +150,19 @@ export class InventoryService {
       0,
     );
 
+    const imageUrl = inv.product?.image
+      ? `${this.configService.get<string>('ASSETS_PATH')}/imageProducts/${encodeURIComponent(inv.product.image)}`
+      : null;
+
     return {
       ...inv,
       quantity: totalQuantity,
+      product: inv.product
+        ? {
+            ...inv.product,
+            image: imageUrl,
+          }
+        : null,
     };
   }
 
@@ -164,7 +176,6 @@ export class InventoryService {
     const normalizedUbication = dto.ubication?.trim() || null;
 
     const savedBatch = await this.dataSource.transaction(async (manager) => {
-      // 1. Verificar que el producto exista en el catálogo global
       const product = await manager.findOne(Product, {
         where: { id_product: dto.productId },
       });
@@ -197,7 +208,6 @@ export class InventoryService {
         }
       }
 
-      // 3. Buscar o crear el contenedor del producto en esta sucursal (con lock para evitar duplicados concurrentes)
       let inventoryItem = await manager.findOne(Inventory, {
         where: {
           id_branch: branchId,
@@ -231,7 +241,6 @@ export class InventoryService {
 
       const savedInventory = await manager.save(Inventory, inventoryItem);
 
-      // 4. Crear el lote físico en inventory_batches enlazado a id_inventory
       const newBatch = manager.create(InventoryBatch, {
         id_inventory: savedInventory.id_inventory,
         id_supplier: resolvedSupplierId,
@@ -244,7 +253,6 @@ export class InventoryService {
       return await manager.save(InventoryBatch, newBatch);
     });
 
-    // 5. Sincronizar sucursales con stock activo en Meilisearch
     await this.syncProductBranchesInMeili(dto.productId);
 
     return savedBatch;
