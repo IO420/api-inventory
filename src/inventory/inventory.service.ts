@@ -20,6 +20,7 @@ export interface UpdateProductDetailInput {
   id_inventory: number;
   name?: string;
   sale_price?: number;
+  minimum_stock?: number;
   productTypes?: Array<{ id_product_type?: number; name: string } | string>;
 }
 
@@ -286,6 +287,19 @@ export class InventoryService {
             throw new BadRequestException('El precio de venta es inválido.');
           }
           inventory.sale_price = Number(dto.sale_price);
+        }
+
+        if (dto.minimum_stock !== undefined) {
+          if (
+            Number.isNaN(Number(dto.minimum_stock)) ||
+            Number(dto.minimum_stock) < 0
+          ) {
+            throw new BadRequestException('El stock mínimo es inválido.');
+          }
+          inventory.minimum_stock = Number(dto.minimum_stock);
+        }
+
+        if (dto.sale_price !== undefined || dto.minimum_stock !== undefined) {
           await manager.save(Inventory, inventory);
         }
 
