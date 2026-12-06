@@ -12,6 +12,7 @@ import MeiliSearch from 'meilisearch';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { Product } from './entities/product.entity';
+import { ProductType } from '@/product-types/entities/product-type.entity';
 import * as fs from 'fs/promises';
 import { join, resolve } from 'path';
 import sharp from 'sharp';
@@ -30,6 +31,8 @@ export class ProductsService implements OnModuleInit {
   constructor(
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
+    @InjectRepository(ProductType)
+    private readonly productTypeRepository: Repository<ProductType>,
     private readonly configService: ConfigService,
   ) {
     const meiliHost = this.configService.getOrThrow<string>('MEILISEARCH_HOST');
@@ -44,7 +47,11 @@ export class ProductsService implements OnModuleInit {
   async onModuleInit() {
     try {
       const index = this.meiliClient.index('products');
-      await index.updateSearchableAttributes(['name', 'brand']);
+      await index.updateSearchableAttributes([
+        'name',
+        'brand',
+        'product_types',
+      ]);
       await index.updateFilterableAttributes(['branches_with_stock']);
 
       console.log('[ProductsService] Successful connection with Meilisearch');
@@ -53,23 +60,87 @@ export class ProductsService implements OnModuleInit {
     }
   }
 
+  private async resolveProductTypes(
+    rawTypes?: Array<
+      number | string | { id_product_type?: number; name?: string }
+    >,
+  ): Promise<ProductType[]> {
+    if (!rawTypes || rawTypes.length === 0) return [];
+
+    const resolved: ProductType[] = [];
+
+    for (const item of rawTypes) {
+      if (typeof item === 'number') {
+        const found = await this.productTypeRepository.findOne({
+          where: { id_product_type: item },
+        });
+        if (found) resolved.push(found);
+      } else if (typeof item === 'string') {
+        const cleanName = item.trim();
+        if (!cleanName) continue;
+
+        let found = await this.productTypeRepository.findOne({
+          where: { name: cleanName },
+        });
+        if (!found) {
+          found = await this.productTypeRepository.save(
+            this.productTypeRepository.create({ name: cleanName }),
+          );
+        }
+        resolved.push(found);
+      } else if (item && typeof item === 'object') {
+        if (item.id_product_type) {
+          const found = await this.productTypeRepository.findOne({
+            where: { id_product_type: item.id_product_type },
+          });
+          if (found) {
+            resolved.push(found);
+            continue;
+          }
+        }
+        if (item.name?.trim()) {
+          const cleanName = item.name.trim();
+          let found = await this.productTypeRepository.findOne({
+            where: { name: cleanName },
+          });
+          if (!found) {
+            found = await this.productTypeRepository.save(
+              this.productTypeRepository.create({ name: cleanName }),
+            );
+          }
+          resolved.push(found);
+        }
+      }
+    }
+
+    return Array.from(
+      new Map(resolved.map((pt) => [pt.id_product_type, pt])).values(),
+    );
+  }
+
   findAll() {
     return this.productRepository.find();
   }
 
   findOneByBarcode(barcode: string): Promise<Product | null> {
-    return this.productRepository.findOne({ where: { barcode } });
+    return this.productRepository.findOne({
+      where: { barcode },
+      relations: { productTypes: true },
+    });
   }
 
   findOneById(id_product: number): Promise<Product | null> {
-    return this.productRepository.findOne({ where: { id_product } });
+    return this.productRepository.findOne({
+      where: { id_product },
+      relations: { productTypes: true },
+    });
   }
 
   findOneByNameAndBrand(name: string, brand: string): Promise<Product | null> {
     return this.productRepository.findOne({ where: { name, brand } });
   }
 
-  async create(createProductDto: CreateProductDto) {
+  async create(createProductDto: CreateProductDto & { productTypes?: any[] }) {
     const normalizedBarcode = createProductDto.barcode?.trim() || null;
 
     if (normalizedBarcode) {
@@ -93,11 +164,19 @@ export class ProductsService implements OnModuleInit {
       );
     }
 
+    const resolvedTypes = await this.resolveProductTypes(
+      createProductDto.productTypes ??
+        ((createProductDto as any).id_product_type
+          ? [(createProductDto as any).id_product_type]
+          : []),
+    );
+
     const created = this.productRepository.create({
       ...createProductDto,
       name: createProductDto.name.trim(),
       brand: createProductDto.brand.trim(),
       barcode: normalizedBarcode,
+      productTypes: resolvedTypes,
     });
 
     const savedProduct = await this.productRepository.save(created);
@@ -108,6 +187,7 @@ export class ProductsService implements OnModuleInit {
           id: savedProduct.id_product,
           name: savedProduct.name,
           brand: savedProduct.brand,
+          product_types: savedProduct.productTypes.map((pt) => pt.name),
           branches_with_stock: [],
         },
       ]);
@@ -167,7 +247,10 @@ export class ProductsService implements OnModuleInit {
     }
   }
 
-  async update(id: number, updateProductDto: UpdateProductDto) {
+  async update(
+    id: number,
+    updateProductDto: UpdateProductDto & { productTypes?: any[] },
+  ) {
     const found = await this.findOneById(id);
 
     if (!found) {
@@ -188,27 +271,72 @@ export class ProductsService implements OnModuleInit {
         }
       }
 
-      updateProductDto.barcode = normalizedBarcode as any;
+      found.barcode = normalizedBarcode;
     }
 
-    await this.productRepository.update(id, updateProductDto);
-    const updatedProduct = await this.findOneById(id);
+    if (updateProductDto.name !== undefined) {
+      found.name = updateProductDto.name.trim();
+    }
 
-    if (updatedProduct) {
-      try {
-        await this.meiliClient.index('products').updateDocuments([
-          {
-            id: updatedProduct.id_product,
-            name: updatedProduct.name,
-            brand: updatedProduct.brand,
-          },
-        ]);
-      } catch (error) {
-        console.warn('[Meilisearch] cant update.');
-      }
+    if (updateProductDto.brand !== undefined) {
+      found.brand = updateProductDto.brand?.trim() || null;
+    }
+
+    if (updateProductDto.description !== undefined) {
+      found.description = updateProductDto.description;
+    }
+
+    if (updateProductDto.active !== undefined) {
+      found.active = updateProductDto.active;
+    }
+
+    if (updateProductDto.id_unit !== undefined) {
+      found.id_unit = updateProductDto.id_unit;
+    }
+
+    if (updateProductDto.productTypes !== undefined) {
+      found.productTypes = await this.resolveProductTypes(
+        updateProductDto.productTypes,
+      );
+    }
+
+    const updatedProduct = await this.productRepository.save(found);
+
+    try {
+      await this.meiliClient.index('products').updateDocuments([
+        {
+          id: updatedProduct.id_product,
+          name: updatedProduct.name,
+          brand: updatedProduct.brand,
+          product_types: updatedProduct.productTypes.map((pt) => pt.name),
+        },
+      ]);
+    } catch (error) {
+      console.warn('[Meilisearch] cant update.');
     }
 
     return updatedProduct;
+  }
+
+  async reindexAllProducts() {
+    const allProducts = await this.productRepository.find({
+      relations: { productTypes: true },
+    });
+
+    const docs = allProducts.map((p) => ({
+      id: p.id_product,
+      name: p.name,
+      brand: p.brand,
+      product_types: p.productTypes?.map((pt) => pt.name) ?? [],
+    }));
+
+    if (docs.length > 0) {
+      await this.meiliClient
+        .index('products')
+        .updateDocuments(docs, { primaryKey: 'id' });
+    }
+
+    return { indexed: docs.length };
   }
 
   async deleteAllProducts() {

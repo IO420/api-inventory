@@ -7,11 +7,13 @@ import * as XLSX from 'xlsx';
 import { Inventory } from '@/inventory/entities/inventory.entity';
 import { ConfigService } from '@nestjs/config';
 import { InventoryBatch } from '@/inventory-batch/entities/inventory-batch.entity';
+import { ProductType } from '@/product-types/entities/product-type.entity';
 
 interface MeiliProductDocument {
   id: number;
   name: string;
   brand: string;
+  product_types: string[];
   branches_with_stock: number[];
 }
 
@@ -50,7 +52,13 @@ export class OperationsService {
 
     const meiliUpdatesMap = new Map<
       number,
-      { id: number; name: string; brand: string; hasStock: boolean }
+      {
+        id: number;
+        name: string;
+        brand: string;
+        product_types: string[];
+        hasStock: boolean;
+      }
     >();
     let processedCount = 0;
 
@@ -59,6 +67,13 @@ export class OperationsService {
     await queryRunner.startTransaction();
 
     try {
+      const defaultProductType = await queryRunner.manager.findOne(
+        ProductType,
+        {
+          where: { id_product_type: 1 },
+        },
+      );
+
       for (const row of dataRows) {
         const location = row[0] ? String(row[0]).trim() : '';
         const productName = row[1] ? String(row[1]).trim() : '';
@@ -69,12 +84,12 @@ export class OperationsService {
 
         const quantity = hasStockRaw === 'SI' ? 10 : 0;
 
-        // 1. Buscar o crear producto en catálogo global
         let product = await queryRunner.manager.findOne(Product, {
           where: {
             name: productName,
             brand: brandName ? brandName : IsNull(),
           },
+          relations: { productTypes: true },
         });
 
         if (!product) {
@@ -82,13 +97,12 @@ export class OperationsService {
             name: productName,
             brand: brandName || null,
             active: true,
-            id_product_type: 1,
+            productTypes: defaultProductType ? [defaultProductType] : [],
             id_unit: 1,
           });
           product = await queryRunner.manager.save(product);
         }
 
-        // 2. Buscar o crear el registro contenedor en Inventory (sin quantity)
         let invItem = await queryRunner.manager.findOne(Inventory, {
           where: {
             id_branch: branchId,
@@ -111,7 +125,6 @@ export class OperationsService {
         }
         invItem = await queryRunner.manager.save(invItem);
 
-        // 3. Si el Excel indica que hay stock, crear el lote inicial en InventoryBatch
         if (quantity > 0) {
           const newBatch = queryRunner.manager.create(InventoryBatch, {
             id_inventory: invItem.id_inventory,
@@ -124,7 +137,6 @@ export class OperationsService {
           await queryRunner.manager.save(newBatch);
         }
 
-        // Verificar si el producto tiene al menos 1 pieza viva en esa sucursal
         const activeBatchesCount = await queryRunner.manager.countBy(
           InventoryBatch,
           {
@@ -137,6 +149,7 @@ export class OperationsService {
           id: product.id_product,
           name: product.name,
           brand: product.brand || '',
+          product_types: product.productTypes?.map((pt) => pt.name) ?? [],
           hasStock: activeBatchesCount > 0,
         });
 
@@ -153,7 +166,6 @@ export class OperationsService {
       await queryRunner.release();
     }
 
-    // 4. Sincronizar Meilisearch (solo id, name, brand y branches_with_stock)
     if (meiliUpdatesMap.size > 0) {
       try {
         const index = this.meiliClient.index('products');
@@ -182,6 +194,7 @@ export class OperationsService {
             id: item.id,
             name: item.name,
             brand: item.brand,
+            product_types: item.product_types,
             branches_with_stock: currentBranches,
           });
         }

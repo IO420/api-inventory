@@ -10,9 +10,18 @@ import MeiliSearch from 'meilisearch';
 
 import { Inventory } from './entities/inventory.entity';
 import { Product } from '@/products/entities/product.entity';
+import { ProductType } from '@/product-types/entities/product-type.entity';
 import { Supplier } from '@/suppliers/entities/supplier.entity';
 import { CreateInventoryEntryDto } from './dto/create-inventory-entry.dto';
 import { InventoryBatch } from '@/inventory-batch/entities/inventory-batch.entity';
+
+export interface UpdateProductDetailInput {
+  id_product: number;
+  id_inventory: number;
+  name?: string;
+  sale_price?: number;
+  productTypes?: Array<{ id_product_type?: number; name: string } | string>;
+}
 
 @Injectable()
 export class InventoryService {
@@ -52,7 +61,9 @@ export class InventoryService {
           id_product: In(productIds),
         },
         relations: {
-          product: true,
+          product: {
+            productTypes: true,
+          },
           batches: true,
         },
       });
@@ -75,7 +86,6 @@ export class InventoryService {
             0,
           );
 
-          // Extraer ubicaciones únicas y no vacías de los lotes activos
           const batchLocations = Array.from(
             new Set(
               activeBatches
@@ -95,6 +105,7 @@ export class InventoryService {
             sku: inv.sku ?? null,
             name: inv.product?.name,
             brand: inv.product?.brand,
+            productTypes: inv.product?.productTypes ?? [],
             location,
             quantity: totalQuantity,
             minimum_stock: Number(inv.minimum_stock),
@@ -145,8 +156,9 @@ export class InventoryService {
     const inv = await this.inventoryRepository.findOne({
       where: id_branch ? { id_product, id_branch } : { id_product },
       relations: {
+        branch: true,
         product: {
-          productType: true,
+          productTypes: true,
           unit: true,
         },
         batches: {
@@ -179,6 +191,130 @@ export class InventoryService {
           }
         : null,
     };
+  }
+
+  async updateProductDetail(dto: UpdateProductDetailInput, branchId: number) {
+    const updatedProduct = await this.dataSource.transaction(
+      async (manager) => {
+        const product = await manager.findOne(Product, {
+          where: { id_product: dto.id_product },
+          relations: { productTypes: true },
+        });
+
+        if (!product) {
+          throw new NotFoundException(
+            `El producto con ID ${dto.id_product} no existe.`,
+          );
+        }
+
+        const inventory = await manager.findOne(Inventory, {
+          where: {
+            id_inventory: dto.id_inventory,
+            id_product: dto.id_product,
+            ...(branchId ? { id_branch: branchId } : {}),
+          },
+        });
+
+        if (!inventory) {
+          throw new NotFoundException(
+            `El registro de inventario #${dto.id_inventory} no existe en esta sucursal.`,
+          );
+        }
+
+        if (dto.name !== undefined) {
+          const cleanName = dto.name.trim();
+          if (!cleanName) {
+            throw new BadRequestException(
+              'El nombre del producto no puede estar vacío.',
+            );
+          }
+          product.name = cleanName;
+        }
+
+        if (dto.productTypes !== undefined) {
+          const resolvedTypes: ProductType[] = [];
+
+          for (const rawItem of dto.productTypes) {
+            const typeName =
+              typeof rawItem === 'string'
+                ? rawItem.trim()
+                : rawItem?.name?.trim();
+            const typeId =
+              typeof rawItem === 'object'
+                ? rawItem?.id_product_type
+                : undefined;
+
+            if (typeId) {
+              const byId = await manager.findOne(ProductType, {
+                where: { id_product_type: typeId },
+              });
+              if (byId) {
+                resolvedTypes.push(byId);
+                continue;
+              }
+            }
+
+            if (typeName) {
+              let byName = await manager.findOne(ProductType, {
+                where: { name: typeName },
+              });
+              if (!byName) {
+                byName = await manager.save(
+                  ProductType,
+                  manager.create(ProductType, { name: typeName }),
+                );
+              }
+              resolvedTypes.push(byName);
+            }
+          }
+
+          // Evitar duplicados en la tabla pivote
+          product.productTypes = Array.from(
+            new Map(
+              resolvedTypes.map((pt) => [pt.id_product_type, pt]),
+            ).values(),
+          );
+        }
+
+        const savedProd = await manager.save(Product, product);
+
+        if (dto.sale_price !== undefined) {
+          if (
+            Number.isNaN(Number(dto.sale_price)) ||
+            Number(dto.sale_price) < 0
+          ) {
+            throw new BadRequestException('El precio de venta es inválido.');
+          }
+          inventory.sale_price = Number(dto.sale_price);
+          await manager.save(Inventory, inventory);
+        }
+
+        return savedProd;
+      },
+    );
+
+    // Sincronizar cambios en Meilisearch
+    try {
+      await this.meiliClient.index('products').updateDocuments(
+        [
+          {
+            id: updatedProduct.id_product,
+            name: updatedProduct.name,
+            brand: updatedProduct.brand,
+            product_types:
+              updatedProduct.productTypes?.map((pt) => pt.name) ?? [],
+          },
+        ],
+        { primaryKey: 'id' },
+      );
+    } catch (error: any) {
+      console.warn(
+        '[Meilisearch / Inventory] No se pudo actualizar producto en Meilisearch:',
+        error.message,
+      );
+    }
+
+    return this.product(dto.id_product, branchId);
   }
 
   async registerEntry(dto: CreateInventoryEntryDto, branchId: number) {
@@ -285,12 +421,25 @@ export class InventoryService {
 
       const branchesWithStock = rows.map((r) => Number(r.id_branch));
 
-      await this.meiliClient.index('products').updateDocuments([
-        {
-          id: productId,
-          branches_with_stock: branchesWithStock,
-        },
-      ]);
+      const product = await this.dataSource.manager.findOne(Product, {
+        where: { id_product: productId },
+        relations: { productTypes: true },
+      });
+
+      await this.meiliClient.index('products').updateDocuments(
+        [
+          {
+            id: productId,
+            ...(product && {
+              name: product.name,
+              brand: product.brand,
+              product_types: product.productTypes?.map((pt) => pt.name) ?? [],
+            }),
+            branches_with_stock: branchesWithStock,
+          },
+        ],
+        { primaryKey: 'id' },
+      );
     } catch (error: any) {
       console.warn(
         '[Meilisearch / Inventory] No se pudo sincronizar branches_with_stock:',

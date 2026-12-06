@@ -1,4 +1,3 @@
-// import { Category } from '@/categories/entities/category.entity';
 import { ProductType } from '@/product-types/entities/product-type.entity';
 import { Unit } from '@/units/entities/unit.entity';
 import {
@@ -8,19 +7,15 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   ManyToOne,
+  ManyToMany,
   JoinColumn,
+  JoinTable,
 } from 'typeorm';
 
 @Entity('products')
 export class Product {
   @PrimaryGeneratedColumn()
   id_product: number;
-
-  @Column({ type: 'int', nullable: false })
-  id_product_type: number;
-
-  // @Column({ type: 'int' })
-  // id_category: number;
 
   @Column({ name: 'id_unit', type: 'int', nullable: false })
   id_unit: number;
@@ -49,16 +44,23 @@ export class Product {
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamp' })
   updatedAt: Date;
 
-  @ManyToOne(() => ProductType, { onDelete: 'RESTRICT' })
-  @JoinColumn({
-    name: 'id_product_type',
-    foreignKeyConstraintName: 'fk_product_product_type',
+  @ManyToMany(() => ProductType, (productType) => productType.products, {
+    cascade: ['insert'],
   })
-  productType: ProductType;
-
-  // @ManyToOne(() => Category, { onDelete: 'RESTRICT' })
-  // @JoinColumn({ name: 'id_category' })
-  // category: Category;
+  @JoinTable({
+    name: 'product_product_types',
+    joinColumn: {
+      name: 'id_product',
+      referencedColumnName: 'id_product',
+      foreignKeyConstraintName: 'fk_ppt_product',
+    },
+    inverseJoinColumn: {
+      name: 'id_product_type',
+      referencedColumnName: 'id_product_type',
+      foreignKeyConstraintName: 'fk_ppt_product_type',
+    },
+  })
+  productTypes: ProductType[];
 
   @ManyToOne(() => Unit, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'id_unit', foreignKeyConstraintName: 'fk_product_unit' })

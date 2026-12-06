@@ -1,15 +1,14 @@
 import { Product } from '@/products/entities/product.entity';
-import { Entity, PrimaryGeneratedColumn, Column, OneToMany } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, ManyToMany } from 'typeorm';
 
 @Entity('product_types')
 export class ProductType {
   @PrimaryGeneratedColumn()
   id_product_type: number;
 
-  @Column({ type: 'varchar' })
+  @Column({ type: 'varchar', unique: true })
   name: string;
 
-  @OneToMany(() => Product, (product) => product.productType)
+  @ManyToMany(() => Product, (product) => product.productTypes)
   products: Product[];
-  
 }

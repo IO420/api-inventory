@@ -10,7 +10,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { InventoryService } from './inventory.service';
+import { InventoryService, UpdateProductDetailInput } from './inventory.service';
 import { JwtAuthGuard } from '@/operations/jwt-auth.guard';
 import { CreateInventoryEntryDto } from './dto/create-inventory-entry.dto';
 import { UpdateInventoryBatchesDto } from './dto/update-inventory-batches.dto';
@@ -67,6 +67,15 @@ export class InventoryController {
       : Number(req.user.branch);
 
     return this.inventoryService.product(id, branchId);
+  }
+
+  @Patch('product-detail')
+  async updateProductDetail(
+    @Body() dto: UpdateProductDetailInput,
+    @Req() req: any,
+  ) {
+    const branchId = Number(req.user?.id_branch ?? req.user?.branchId ?? 0);
+    return this.inventoryService.updateProductDetail(dto, branchId);
   }
 
   @UseGuards(JwtAuthGuard)
