@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import MeiliSearch from 'meilisearch';
 
 import { CreateProductDto } from './dto/create-product.dto';
@@ -233,14 +233,51 @@ export class ProductsService implements OnModuleInit {
     };
   }
 
-  async searchByName(name: string) {
+async searchByName(name: string) {
     try {
       const searchResult = await this.meiliClient
         .index('products')
         .search(name, {
           limit: 20,
         });
-      return searchResult.hits;
+
+      const hits = searchResult.hits;
+      if (!hits || hits.length === 0) return [];
+
+      const productIds = hits.map((hit) => hit.id);
+
+      const products = await this.productRepository.find({
+        where: {
+          id_product: In(productIds),
+        },
+        relations: {
+          productTypes: true,
+        },
+      });
+
+      const productMap = new Map(
+        products.map((prod) => [prod.id_product, prod]),
+      );
+
+      const assetsPath = this.configService.get<string>('ASSETS_PATH');
+
+      return hits
+        .map((hit) => {
+          const product = productMap.get(hit.id);
+          if (!product) return null;
+
+          return {
+            id_product: product.id_product,
+            name: product.name,
+            brand: product.brand,
+            barcode: product.barcode,
+            productTypes: product.productTypes ?? [],
+            image: product.image
+              ? `${assetsPath}/imageProducts/${encodeURIComponent(product.image)}`
+              : null,
+          };
+        })
+        .filter(Boolean);
     } catch (error) {
       console.warn('[Meilisearch] Error in search.');
       return [];
