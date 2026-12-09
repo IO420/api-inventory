@@ -141,7 +141,7 @@ export class InventoryService {
   async countLowStockProducts(id_branch: number): Promise<number> {
     const result = await this.inventoryRepository
       .createQueryBuilder('inventory')
-      .leftJoin('inventory.batches', 'batch', 'batch.remaining_quantity > 0')
+      .innerJoin('inventory.batches', 'batch', 'batch.remaining_quantity > 0')
       .where('inventory.id_branch = :id_branch', { id_branch })
       .andWhere('inventory.active = :active', { active: true })
       .groupBy('inventory.id_inventory')
@@ -162,7 +162,7 @@ export class InventoryService {
 
     const lowStockRaw = await this.inventoryRepository
       .createQueryBuilder('inventory')
-      .leftJoin('inventory.batches', 'batch', 'batch.remaining_quantity > 0')
+      .innerJoin('inventory.batches', 'batch', 'batch.remaining_quantity > 0')
       .where('inventory.id_branch IN (:...branchIds)', { branchIds })
       .andWhere('inventory.active = :active', { active: true })
       .select('inventory.id_inventory', 'id_inventory')
