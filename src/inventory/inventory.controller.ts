@@ -10,7 +10,10 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { InventoryService, UpdateProductDetailInput } from './inventory.service';
+import {
+  InventoryService,
+  UpdateProductDetailInput,
+} from './inventory.service';
 import { JwtAuthGuard } from '@/operations/jwt-auth.guard';
 import { CreateInventoryEntryDto } from './dto/create-inventory-entry.dto';
 import { UpdateInventoryBatchesDto } from './dto/update-inventory-batches.dto';
@@ -54,6 +57,12 @@ export class InventoryController {
       req.user.branch,
     );
     return count;
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('low-stock/products')
+  async getLowStockProducts(@Req() req: { user: AuthenticatedUser }) {
+    return this.inventoryService.getLowStockProducts(req.user.branch);
   }
 
   @UseGuards(JwtAuthGuard)

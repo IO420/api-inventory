@@ -146,11 +146,99 @@ export class InventoryService {
       .andWhere('inventory.active = :active', { active: true })
       .groupBy('inventory.id_inventory')
       .having(
-        'COALESCE(SUM(batch.remaining_quantity), 0) < inventory.minimum_stock',
+        'COALESCE(SUM(batch.remaining_quantity), 0) <= inventory.minimum_stock',
       )
       .getRawMany();
 
     return result.length;
+  }
+
+  async getLowStockProducts(id_branch: number | number[]) {
+    const branchIds = Array.isArray(id_branch)
+      ? id_branch.map(Number)
+      : [Number(id_branch)];
+
+    if (!branchIds.length) return [];
+
+    const lowStockRaw = await this.inventoryRepository
+      .createQueryBuilder('inventory')
+      .leftJoin('inventory.batches', 'batch', 'batch.remaining_quantity > 0')
+      .where('inventory.id_branch IN (:...branchIds)', { branchIds })
+      .andWhere('inventory.active = :active', { active: true })
+      .select('inventory.id_inventory', 'id_inventory')
+      .addSelect('COALESCE(SUM(batch.remaining_quantity), 0)', 'total_stock')
+      .groupBy('inventory.id_inventory')
+      .addGroupBy('inventory.minimum_stock')
+      .having(
+        'inventory.minimum_stock >= COALESCE(SUM(batch.remaining_quantity), 0)',
+      )
+      .getRawMany<{
+        id_inventory: number;
+        minimum_stock: number;
+        total_stock: string;
+      }>();
+
+    if (!lowStockRaw.length) return [];
+
+    const inventoryIds = lowStockRaw.map((row) => Number(row.id_inventory));
+    const stockMap = new Map(
+      lowStockRaw.map((row) => [
+        Number(row.id_inventory),
+        Number(row.total_stock),
+      ]),
+    );
+
+    const inventories = await this.inventoryRepository.find({
+      where: { id_inventory: In(inventoryIds) },
+      relations: {
+        product: {
+          productTypes: true,
+          unit: true,
+        },
+        batches: true,
+      },
+    });
+
+    const assetsPath = this.configService.get<string>('ASSETS_PATH');
+
+    return inventories.map((inv) => {
+      const totalQuantity = stockMap.get(inv.id_inventory) ?? 0;
+
+      const activeBatches = (inv.batches ?? []).filter(
+        (batch) => Number(batch.remaining_quantity) > 0,
+      );
+
+      const batchLocations = Array.from(
+        new Set(
+          activeBatches
+            .map((batch) => batch.ubication?.trim())
+            .filter((loc): loc is string => Boolean(loc)),
+        ),
+      );
+
+      const location =
+        batchLocations.length > 0
+          ? batchLocations.join(', ')
+          : (inv.ubication ?? '');
+
+      return {
+        id_inventory: inv.id_inventory,
+        id_product: inv.id_product,
+        id_branch: inv.id_branch,
+        sku: inv.sku ?? null,
+        name: inv.product?.name ?? null,
+        brand: inv.product?.brand ?? null,
+        productTypes: inv.product?.productTypes ?? [],
+        unit: inv.product?.unit ?? null,
+        location,
+        quantity: totalQuantity,
+        minimum_stock: Number(inv.minimum_stock),
+        price: Number(inv.sale_price),
+        image: inv.product?.image
+          ? `${assetsPath}/imageProducts/${encodeURIComponent(inv.product.image)}`
+          : null,
+      };
+    });
   }
 
   async product(id_product: number, id_branch: number) {
