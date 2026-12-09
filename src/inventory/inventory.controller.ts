@@ -12,11 +12,10 @@ import {
 } from '@nestjs/common';
 import {
   InventoryService,
-  UpdateProductDetailInput,
 } from './inventory.service';
 import { JwtAuthGuard } from '@/operations/jwt-auth.guard';
 import { CreateInventoryEntryDto } from './dto/create-inventory-entry.dto';
-import { UpdateInventoryBatchesDto } from './dto/update-inventory-batches.dto';
+import { UpdateInventoryBatchesDto, UpdateProductDetailDto } from './dto/update-inventory-batches.dto';
 
 export interface AuthenticatedUser {
   userId: string;
@@ -80,7 +79,7 @@ export class InventoryController {
 
   @Patch('product-detail')
   async updateProductDetail(
-    @Body() dto: UpdateProductDetailInput,
+    @Body() dto: UpdateProductDetailDto,
     @Req() req: any,
   ) {
     const branchId = Number(req.user?.id_branch ?? req.user?.branchId ?? 0);

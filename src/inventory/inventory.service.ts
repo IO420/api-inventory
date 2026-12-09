@@ -14,15 +14,7 @@ import { ProductType } from '@/product-types/entities/product-type.entity';
 import { Supplier } from '@/suppliers/entities/supplier.entity';
 import { CreateInventoryEntryDto } from './dto/create-inventory-entry.dto';
 import { InventoryBatch } from '@/inventory-batch/entities/inventory-batch.entity';
-
-export interface UpdateProductDetailInput {
-  id_product: number;
-  id_inventory: number;
-  name?: string;
-  sale_price?: number;
-  minimum_stock?: number;
-  productTypes?: Array<{ id_product_type?: number; name: string } | string>;
-}
+import { UpdateProductDetailDto } from './dto/update-inventory-batches.dto';
 
 @Injectable()
 export class InventoryService {
@@ -282,7 +274,7 @@ export class InventoryService {
     };
   }
 
-  async updateProductDetail(dto: UpdateProductDetailInput, branchId: number) {
+  async updateProductDetail(dto: UpdateProductDetailDto, branchId: number) {
     const updatedProduct = await this.dataSource.transaction(
       async (manager) => {
         const product = await manager.findOne(Product, {
@@ -320,18 +312,17 @@ export class InventoryService {
           product.name = cleanName;
         }
 
+        if (dto.brand !== undefined) {
+          const cleanBrand = dto.brand?.trim() ?? '';
+          product.brand = cleanBrand ? cleanBrand : null;
+        }
+
         if (dto.productTypes !== undefined) {
           const resolvedTypes: ProductType[] = [];
 
           for (const rawItem of dto.productTypes) {
-            const typeName =
-              typeof rawItem === 'string'
-                ? rawItem.trim()
-                : rawItem?.name?.trim();
-            const typeId =
-              typeof rawItem === 'object'
-                ? rawItem?.id_product_type
-                : undefined;
+            const typeName = rawItem?.name?.trim();
+            const typeId = rawItem?.id_product_type;
 
             if (typeId) {
               const byId = await manager.findOne(ProductType, {
