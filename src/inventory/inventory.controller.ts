@@ -10,12 +10,14 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import {
-  InventoryService,
-} from './inventory.service';
+import { InventoryService } from './inventory.service';
 import { JwtAuthGuard } from '@/operations/jwt-auth.guard';
 import { CreateInventoryEntryDto } from './dto/create-inventory-entry.dto';
-import { UpdateInventoryBatchesDto, UpdateProductDetailDto } from './dto/update-inventory-batches.dto';
+import {
+  UpdateInventoryBatchesDto,
+  UpdateProductDetailDto,
+} from './dto/update-inventory-batches.dto';
+import { ToggleInventoryByProductTypeDto } from './dto/toggle-inventory-dto';
 
 export interface AuthenticatedUser {
   userId: string;
@@ -77,15 +79,6 @@ export class InventoryController {
     return this.inventoryService.product(id, branchId);
   }
 
-  @Patch('product-detail')
-  async updateProductDetail(
-    @Body() dto: UpdateProductDetailDto,
-    @Req() req: any,
-  ) {
-    const branchId = Number(req.user?.id_branch ?? req.user?.branchId ?? 0);
-    return this.inventoryService.updateProductDetail(dto, branchId);
-  }
-
   @UseGuards(JwtAuthGuard)
   @Post('entry')
   async registerEntry(
@@ -115,6 +108,15 @@ export class InventoryController {
     return this.inventoryService.registerEntry(dto, targetBranchId);
   }
 
+  @Patch('product-detail')
+  async updateProductDetail(
+    @Body() dto: UpdateProductDetailDto,
+    @Req() req: any,
+  ) {
+    const branchId = Number(req.user?.id_branch ?? req.user?.branchId ?? 0);
+    return this.inventoryService.updateProductDetail(dto, branchId);
+  }
+
   @UseGuards(JwtAuthGuard)
   @Patch('batches')
   async updateBatches(
@@ -126,5 +128,24 @@ export class InventoryController {
       : Number(req.user.branch);
 
     return this.inventoryService.updateBatches(dto.batches, branchId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch('product-type/status')
+  async toggleStatusByProductType(
+    @Body() dto: ToggleInventoryByProductTypeDto,
+    @Req() req: { user: AuthenticatedUser },
+  ) {
+    const branchId = Array.isArray(req.user.branch)
+      ? Number(req.user.branch[0])
+      : Number(req.user.branch);
+
+    if (!branchId) {
+      throw new BadRequestException(
+        'El usuario autenticado no tiene una sucursal asignada.',
+      );
+    }
+
+    return this.inventoryService.toggleStatusByProductType(dto, branchId);
   }
 }

@@ -5,7 +5,6 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule, TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { ProductsModule } from './products/products.module';
 import { ProductTypesModule } from './product-types/product-types.module';
-// import { CategoriesModule } from './categories/categories.module';
 import { UnitsModule } from './units/units.module';
 import { OperationsModule } from './operations/operations.module';
 import { InventoryModule } from './inventory/inventory.module';
@@ -14,6 +13,7 @@ import { join, resolve } from 'path';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { InventoryBatchModule } from './inventory-batch/inventory-batch.module';
 import { SuppliersModule } from './suppliers/suppliers.module';
+import { OrganizationsModule } from './organizations/organizations.module';
 
 @Module({
   imports: [
@@ -66,13 +66,13 @@ import { SuppliersModule } from './suppliers/suppliers.module';
     }),
     ProductsModule,
     ProductTypesModule,
-    // CategoriesModule,
     UnitsModule,
     OperationsModule,
     InventoryModule,
     BranchesModule,
     InventoryBatchModule,
     SuppliersModule,
+    OrganizationsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

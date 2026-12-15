@@ -15,6 +15,7 @@ import { Supplier } from '@/suppliers/entities/supplier.entity';
 import { CreateInventoryEntryDto } from './dto/create-inventory-entry.dto';
 import { InventoryBatch } from '@/inventory-batch/entities/inventory-batch.entity';
 import { UpdateProductDetailDto } from './dto/update-inventory-batches.dto';
+import { ToggleInventoryByProductTypeDto } from './dto/toggle-inventory-dto';
 
 @Injectable()
 export class InventoryService {
@@ -583,6 +584,36 @@ export class InventoryService {
 
       return updatedBatches;
     });
+  }
+
+  async toggleStatusByProductType(
+    dto: ToggleInventoryByProductTypeDto,
+    branchId: number,
+  ) {
+    const { id_product_type, active } = dto;
+
+    const result = await this.inventoryRepository
+      .createQueryBuilder()
+      .update(Inventory)
+      .set({ active })
+      .where('id_branch = :branchId', { branchId })
+      .andWhere(
+        `id_product IN (
+          SELECT ppt.id_product
+          FROM product_product_types ppt
+          WHERE ppt.id_product_type = :productTypeId
+        )`,
+        { productTypeId: id_product_type },
+      )
+      .execute();
+
+    return {
+      message: `Se ${active ? 'activaron' : 'desactivaron'} ${result.affected ?? 0} productos en el inventario de esta sucursal.`,
+      affected: result.affected ?? 0,
+      id_branch: branchId,
+      id_product_type,
+      active,
+    };
   }
 }
 //IO

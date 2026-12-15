@@ -1,3 +1,4 @@
+import { Organization } from '@/organizations/entities/organization.entity';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -5,8 +6,8 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   Index,
-  // ManyToOne,
-  // JoinColumn,
+  ManyToOne,
+  JoinColumn,
 } from 'typeorm';
 
 @Entity('branches')
@@ -14,6 +15,9 @@ import {
 export class Branch {
   @PrimaryGeneratedColumn()
   id_branch: number;
+
+  @Column({ type: 'int' })
+  id_organization: number;
 
   @Column({ type: 'varchar', length: 255 })
   branchName: string;
@@ -30,6 +34,12 @@ export class Branch {
   @UpdateDateColumn({ type: 'timestamp', name: 'updated_at' })
   updatedAt: Date;
 
-  @Column({ type: 'int', name: 'id_organization' })
-  id_organization: number;
+  @ManyToOne(() => Organization, (organization) => organization.branches, {
+    onDelete: 'CASCADE',
+  })
+  @JoinColumn({
+    name: 'id_organization',
+    foreignKeyConstraintName: 'fk_branches_organization',
+  })
+  organization: Organization;
 }
