@@ -615,5 +615,61 @@ export class InventoryService {
       active,
     };
   }
+
+  async getCatalog(branchId: number, categoryId?: number) {
+    const query = this.inventoryRepository
+      .createQueryBuilder('inventory')
+      .innerJoinAndSelect('inventory.product', 'product')
+      .leftJoinAndSelect('product.productTypes', 'productType')
+      .where('inventory.id_branch = :branchId', { branchId })
+      .andWhere('inventory.active = true')
+      .andWhere('product.active = true');
+
+    // Filtro opcional por categoría
+    if (categoryId !== undefined) {
+      query.andWhere(
+        `EXISTS (
+        SELECT 1
+        FROM product_product_types ppt
+        WHERE ppt.id_product = product.id_product
+        AND ppt.id_product_type = :categoryId
+      )`,
+        { categoryId },
+      );
+    }
+
+    const inventories = await query
+      .select([
+        'inventory.id_inventory',
+        'inventory.sale_price',
+        'product.id_product',
+        'product.name',
+        'product.image',
+        'productType.id_product_type',
+        'productType.name',
+      ])
+      .orderBy('product.name', 'ASC')
+      .getMany();
+
+    const assetsPath = this.configService.get<string>('ASSETS_PATH');
+
+    return inventories.map((inventory) => ({
+      id_product: inventory.product.id_product,
+      name: inventory.product.name,
+
+      image: inventory.product.image
+        ? `${assetsPath}/imageProducts/${encodeURIComponent(
+            inventory.product.image,
+          )}`
+        : null,
+
+      price: Number(inventory.sale_price),
+
+      categories: inventory.product.productTypes.map((type) => ({
+        id_product_type: type.id_product_type,
+        name: type.name,
+      })),
+    }));
+  }
 }
 //IO

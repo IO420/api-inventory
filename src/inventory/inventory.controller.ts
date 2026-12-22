@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -64,6 +65,30 @@ export class InventoryController {
   @Get('low-stock/products')
   async getLowStockProducts(@Req() req: { user: AuthenticatedUser }) {
     return this.inventoryService.getLowStockProducts(req.user.branch);
+  }
+
+  @Get('catalog')
+  async getCatalog(
+    @Query('branchId') branchId: string,
+    @Query('categoryId') categoryId?: string,
+  ) {
+    const parsedBranchId = Number(branchId);
+
+    if (!Number.isInteger(parsedBranchId) || parsedBranchId <= 0) {
+      throw new BadRequestException('El ID de sucursal no es válido.');
+    }
+
+    let parsedCategoryId: number | undefined;
+
+    if (categoryId !== undefined) {
+      parsedCategoryId = Number(categoryId);
+
+      if (!Number.isInteger(parsedCategoryId) || parsedCategoryId <= 0) {
+        throw new BadRequestException('El ID de categoría no es válido.');
+      }
+    }
+
+    return this.inventoryService.getCatalog(parsedBranchId, parsedCategoryId);
   }
 
   @UseGuards(JwtAuthGuard)
