@@ -9,6 +9,9 @@ export class ProductType {
   @Column({ type: 'varchar', unique: true })
   name: string;
 
+  @Column({ type: 'boolean', default: true })
+  active: boolean;
+
   @ManyToMany(() => Product, (product) => product.productTypes)
   products: Product[];
 }

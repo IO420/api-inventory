@@ -620,19 +620,26 @@ export class InventoryService {
     const query = this.inventoryRepository
       .createQueryBuilder('inventory')
       .innerJoinAndSelect('inventory.product', 'product')
-      .leftJoinAndSelect('product.productTypes', 'productType')
+      .leftJoinAndSelect(
+        'product.productTypes',
+        'productType',
+        'productType.active = :categoryActive',
+        { categoryActive: true },
+      )
       .where('inventory.id_branch = :branchId', { branchId })
       .andWhere('inventory.active = true')
       .andWhere('product.active = true');
 
-    // Filtro opcional por categoría
     if (categoryId !== undefined) {
       query.andWhere(
         `EXISTS (
         SELECT 1
         FROM product_product_types ppt
+        INNER JOIN product_types pt
+          ON pt.id_product_type = ppt.id_product_type
         WHERE ppt.id_product = product.id_product
-        AND ppt.id_product_type = :categoryId
+          AND ppt.id_product_type = :categoryId
+          AND pt.active = true
       )`,
         { categoryId },
       );
@@ -647,6 +654,7 @@ export class InventoryService {
         'product.image',
         'productType.id_product_type',
         'productType.name',
+        'productType.active',
       ])
       .orderBy('product.name', 'ASC')
       .getMany();
@@ -665,10 +673,12 @@ export class InventoryService {
 
       price: Number(inventory.sale_price),
 
-      categories: inventory.product.productTypes.map((type) => ({
-        id_product_type: type.id_product_type,
-        name: type.name,
-      })),
+      categories: (inventory.product.productTypes ?? [])
+        .filter((type) => type.active !== false)
+        .map((type) => ({
+          id_product_type: type.id_product_type,
+          name: type.name,
+        })),
     }));
   }
 }

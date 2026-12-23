@@ -1,6 +1,6 @@
 import { PartialType } from '@nestjs/mapped-types';
 import { CreateProductTypeDto } from './create-product-type.dto';
-import { IsInt, IsOptional } from 'class-validator';
+import { IsBoolean, IsInt, IsOptional } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class UpdateProductTypeDto extends PartialType(CreateProductTypeDto) {
@@ -8,4 +8,9 @@ export class UpdateProductTypeDto extends PartialType(CreateProductTypeDto) {
   @Type(() => Number)
   @IsInt()
   id_product_type?: number;
+}
+
+export class UpdateProductTypeActiveDto {
+  @IsBoolean()
+  active: boolean;
 }

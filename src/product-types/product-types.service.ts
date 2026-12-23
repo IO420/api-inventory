@@ -1,4 +1,8 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ProductType } from './entities/product-type.entity';
 import { Repository } from 'typeorm';
@@ -30,6 +34,19 @@ export class ProductTypesService {
 
     const created = this.productTypeRepository.create(productType);
     return this.productTypeRepository.save(created);
+  }
+
+  async setActive(id: number, active: boolean) {
+    const productType = await this.productTypeRepository.findOne({
+      where: { id_product_type: id },
+    });
+
+    if (!productType) {
+      throw new NotFoundException(`ProductType #${id} not found.`);
+    }
+
+    productType.active = active;
+    return this.productTypeRepository.save(productType);
   }
 }
 //IO
